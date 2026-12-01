@@ -80,7 +80,7 @@ hotglue-smoke-test record customer_create_test --connector-directory . --force
 | Flag | When |
 |------|------|
 | `--force` (record) | Wipe `fixtures/`, `expected_output/`, `test_runtime/` then re-record. Does **not** restore live `data.singer`. |
-| `--force` (generate) | Wipe expected/runtime artifacts then regenerate. Do **not** use when you only meant to refresh one golden. |
+| `--force` (generate) | Required when that case already has `expected_output/state.json`. Wipes that case’s `expected_output/` and `test_runtime/` only. |
 | `--no-scrub` (record) | Debug only; case must be `unsanitized_*_test`; path should be gitignored |
 
 Low-level (single case, no pytest compare):
@@ -139,24 +139,24 @@ Use **`freeze_time`** when the target or mappers depend on “now”. Stream fil
 ### Add a new test case
 
 1. Copy an existing `*_test` folder; rename (must end in `_test`).
-2. Remove the copied `fixtures/vcr.yaml`, or use `record --force` to replace it for the new case.
-3. Put **live** values in `data.singer` (create: **new** `externalId` / numbers; update: IDs that **already exist** in the sandbox).
+2. Remove the copied `fixtures/vcr.yaml` **and** `expected_output/state.json`, or replace them with case-scoped `record --force` then `generate --force`.
+3. Put **live** values in `data.singer` (create: **new** `externalId` / numbers; update: IDs that **already exist** in the sandbox). Prefer **synthetic** sandbox values so ids/dates that scrub keeps are not real PII.
 4. Point `config.json` at live creds for record (from `.secrets/` or equivalent).
-5. **record** → review scrubbed `data.singer`, `fixtures/vcr.yaml`, `config.json` (no tokens).
-6. **generate** then **run**. Commit the case minus `test_runtime/` and secrets.
+5. **record** → review scrubbed `data.singer`, `fixtures/vcr.yaml`, `config.json`, and later `expected_output/state.json` for tokens **and** leftover personal data.
+6. **generate** (`--force` if `expected_output/state.json` exists) then **run**. Commit the case minus `test_runtime/` and secrets.
 
 
 ### Target code change (cassettes still valid)
 
 1. `hotglue-smoke-test run <case> --connector-directory .`
-2. If the `state.json` diff is intentional: **generate** that case (no `--force` unless wiping many goldens).
+2. If the `state.json` diff is intentional: `hotglue-smoke-test generate <case> --connector-directory . --force` (required when that case already has `expected_output/state.json`; only that case is wiped).
 3. Re-run **run**; commit updated `expected_output/state.json` only.
 
 ### API / request shape change
 
 1. Restore **live** `data.singer` if it is already scrubbed, then **record** (`--force` for that case if the cassette is stale).
-2. Review scrubbed cassette + `config.json` for leaked secrets.
-3. **generate** then **run**.
+2. Review scrubbed cassette + `config.json` for leaked secrets and leftover personal data.
+3. **generate** (`--force` if `expected_output/state.json` still exists) then **run**.
 
 ### Migrate repo from `test-framework`
 
@@ -169,7 +169,7 @@ Use **`freeze_time`** when the target or mappers depend on “now”. Stream fil
 1. Read pytest / DeepDiff on `state.json`.
 2. Compare `test_runtime/state.json` vs `expected_output/state.json`.
 3. HTTP / VCR mismatch or stale cassette → restore live Singer, **record**.
-4. Cassette replays, mapper/output only changed → **generate**.
+4. Cassette replays, mapper/output only changed → **generate `--force`** for that case.
 5. Target error in state (`Record already exists`, workflow lock) is **sink/payload**, not VCR. Fix code or use the right create vs update record.
 
 ## Gotchas
@@ -188,6 +188,7 @@ See [reference.md](reference.md#github-actions). Keep Python aligned with `pypro
 ## Do not commit
 
 - Live tokens in `config.json` after failed scrub
+- Real personal data in committed `data.singer` / `vcr.yaml` / `state.json` (scrub keeps numbers, dates, UUIDs)
 - Live (unscrubbed) `data.singer` after a successful record
 - `test_runtime/` (unless the repo explicitly tracks it)
 - `unsanitized_*_test` cassettes without `--no-scrub` guardrails

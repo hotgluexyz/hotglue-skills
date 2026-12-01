@@ -33,7 +33,7 @@ if __name__ == "__main__":
 
 VCR’s default `match_on` is method + URL (`scheme`, `host`, `port`, `path`, `query`) — **no body**. REST APIs that POST different JSON to the same path need `"body"` or replay can return the wrong cassette entry.
 
-If you override, keep both record hooks from the base class. JSON-only targets sometimes omit `before_record_request`; XML/SOAP targets should wire both like the snippet below.
+If you override, keep both record hooks from the base class (`VCRBaseTestRunner` defines `before_record_request` and `before_record_response`; subclasses inherit them). JSON-only targets sometimes omit `before_record_request`; XML/SOAP targets should wire both like the snippet below.
 
 ```python
 import vcr
@@ -55,7 +55,9 @@ Copy a sibling target’s runner (QBO, NetSuite, HubSpot) instead of inventing e
 
 ### Scrub customization
 
-Scrub is **value-first** (`target_scrub`): one value → fake map applied to `data.singer` **and** `vcr.yaml`. Structural shapes (numbers, UUIDs, dates, URLs, 3-letter currencies) stay real without listing keys.
+Scrub is **value-first** (`target_scrub`): one value → fake map applied to `data.singer` **and** `vcr.yaml`. Do not change that behavior. Structural shapes (numbers, UUIDs, dates, URLs, 3-letter currencies) and non-strings stay real — they are **not** treated as PII by the scrubber.
+
+Use **synthetic** live values in `data.singer` (fake names, sandbox ids) so retained fields are not real personal data. After record/generate, review **all** committed artifacts (`data.singer`, `vcr.yaml`, `config.json`, `expected_output/state.json`) for tokens **and** leftover PII, not only `TOKEN_KEYS`.
 
 - **`PRESERVE_KEYS`**: field **names** skipped when collecting PII. Use for lookup/routing keys (`externalId`, `tranId`, SuiteQL fragments, error codes). Singer values under those keys can still be rewritten so request bodies match replay. Do **not** dump every display field (`city`, labels) here.
 - **`PRESERVE_VALUES`**: exact string literals that must stay real (enums / types the code branches on: `"Credit"`, `"invoice"`, `"Open"`).
@@ -126,8 +128,8 @@ Repo must contain `__smoke-tests__/record-vcr.py` and committed `expected_output
 - [ ] test-config.json freeze_time if dates matter
 - [ ] record (live data.singer; not already Fake-/Fallback-scrubbed)
 - [ ] commit scrubbed data.singer + vcr.yaml together; do not restore live values
-- [ ] verify vcr.yaml / config.json have no raw tokens
-- [ ] generate → expected_output/state.json
+- [ ] verify vcr.yaml / config.json / data.singer / state.json have no raw tokens or real personal data (scrub keeps non-strings and structural ids)
+- [ ] generate (`--force` if expected_output/state.json already exists) → expected_output/state.json
 - [ ] run passes
 - [ ] git add fixtures/, expected_output/, data.singer, config.json, test-config.json
 ```
@@ -139,7 +141,7 @@ Repo must contain `__smoke-tests__/record-vcr.py` and committed `expected_output
 | `Missing required file` | Add `config.json` and `data.singer` |
 | Record refused: already scrubbed Singer | Restore live `data.singer`, then record |
 | VCR can't match request | Re-record; add `body` to `match_on` if same URL, different JSON; check `filter_query_parameters` |
-| State diff after code change | `generate` if cassette still valid |
+| State diff after code change | `generate --force` for that case if cassette still valid |
 | Scrub broke a lookup | Narrow `PRESERVE_KEYS` / `PRESERVE_VALUES`; re-record. Do not preserve every field. |
 | `Record already exists` / workflow lock | Sink or payload; create vs update; not VCR |
 | `SystemExit` during record | Normal for Click CLIs; check cassette/output after run |
