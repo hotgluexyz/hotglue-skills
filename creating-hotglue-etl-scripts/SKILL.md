@@ -76,7 +76,7 @@ Upgrade **Simple → Transform** without regenerating: add `utils.py`, stream mo
 - **Fixed mapping:** edit `mapping` in each `streams/<name>.py` (or read/write stream modules).
 - **Widget custom mapping:** same files; runtime merges `hotglue_mapping` via `utils.tenant_mapping_overrides` / `tenant-config.json`.
 
-One-way stream names: **comma lists pair by index** (1st input → 1st output).
+One-way stream names: **comma lists pair by index** (1st input → 1st output). For **unified** schemas, each **output** name must equal the hotglue-models class name (`Account`, `Invoice`, …); `load_unified_model(output_stream)` picks the validator per stream module.
 
 ## Implementation checklist (new script)
 
