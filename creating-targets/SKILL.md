@@ -1,6 +1,6 @@
 ---
 name: creating-targets
-description: Creates, authenticates, implements, and locally verifies Hotglue Singer targets. Use when scaffolding a target, linking OAuth, or checking Singer input and target state output.
+description: Creates, authenticates, implements, and locally verifies Hotglue Singer targets. Use when scaffolding a target, linking OAuth, checking Singer input and target state output, or debugging local target failures.
 ---
 
 # Creating Singer Targets
@@ -39,6 +39,15 @@ mkdir -p .secrets && cd .secrets
 ```
 
 Validate: Singer input is valid JSONL with expected streams. `target-state.json` is JSON with per-record bookmarks (`success`, `failure`, `existing`, `updated`). Trace failures by bookmark error and external ID.
+
+## Debug logs
+
+On local verify failure (stderr, target logs, or `target-state.json` bookmarks):
+
+1. Read the logs and failure bookmarks. Do not dump full config or raw auth payloads into chat.
+2. Never print secrets (tokens, API keys, passwords, authorization headers).
+3. Classify the failure before changing code. Examples: bad payload, schema mismatch, duplicate upsert, authentication, rate limit, destination validation.
+4. Fix when the cause is in the target, sink, or input you control. Otherwise flag the typed cause and evidence to the user (missing creds, destination-side constraint, ambiguous API error).
 
 ## Related skills
 
