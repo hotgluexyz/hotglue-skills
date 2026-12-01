@@ -142,7 +142,7 @@ Use **`freeze_time`** when the target or mappers depend on “now”. Stream fil
 2. Remove the copied `fixtures/vcr.yaml` **and** `expected_output/state.json`, or replace them with case-scoped `record --force` then `generate --force`.
 3. Put **live** values in `data.singer` (create: **new** `externalId` / numbers; update: IDs that **already exist** in the sandbox). Prefer **synthetic** sandbox values so ids/dates that scrub keeps are not real PII.
 4. Copying the folder already copies `config.json`. That file is usually **already scrubbed** (`***` in token fields). Record **refuses** those placeholders — overwrite the case `config.json` with live creds from `.secrets/config.json` (or equivalent) before record. After record, `hotglue-smoke-test` redacts `TOKEN_KEYS` in that same file; commit the scrubbed `config.json`.
-5. **record**.
+5. **record**. Redirect stdout/stderr to a gitignored file (e.g. `.secrets/record.log`); use only the process exit code. Do **not** paste record logs into chat — after scrub the harness prints live `TOKEN_KEYS` to stdout. If those values already appeared in agent output, tell the user to rotate them.
 6. **generate** (`--force` if `expected_output/state.json` exists).
 7. Review `data.singer`, `fixtures/vcr.yaml`, `config.json`, and `expected_output/state.json` for tokens **and** leftover personal data, then **run**. Commit the case minus `test_runtime/` and secrets.
 
@@ -184,11 +184,12 @@ Use **`freeze_time`** when the target or mappers depend on “now”. Stream fil
 
 ## CI (GitHub Actions)
 
-See [reference.md](reference.md#github-actions). Keep Python aligned with `pyproject.toml`. Typical job: `hotglue-smoke-test run` (all cases).
+See [reference.md](reference/reference.md#github-actions). Keep Python aligned with `pyproject.toml`. Typical job: `hotglue-smoke-test run` (all cases).
 
 ## Do not commit
 
 - Live tokens in `config.json` after failed scrub
+- Record logs that may contain printed live credentials (e.g. `.secrets/record.log`)
 - Real personal data in committed `data.singer` / `vcr.yaml` / `state.json` (scrub keeps numbers, dates, UUIDs)
 - Live (unscrubbed) `data.singer` after a successful record
 - `test_runtime/` (unless the repo explicitly tracks it)
