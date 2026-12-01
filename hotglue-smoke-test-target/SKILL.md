@@ -2,14 +2,14 @@
 name: recording-target-smoke-tests
 description: >-
   Colocated VCR smoke tests for hotglue Singer targets via hotglue-smoke-test
-  (record, generate, run). Use when adding or migrating __smoke-tests__,
+  (record, generate, run). Use when adding or updating __smoke-tests__,
   record-vcr.py, test cases, cassette scrub rules, expected_output/state.json,
   CI smoke workflows, or debugging target smoke test failures across target-* repos.
 ---
 
 # Target smoke tests (colocated)
 
-Hotglue **target** repos run offline regression tests from `__smoke-tests__/` using the PyPI package **`hotglue-smoke-test`** and a repo-specific `record-vcr.py`. Do **not** use the legacy `hotgluexyz/test-framework` checkout unless the repo has not been migrated.
+Hotglue **target** repos run offline regression tests from `__smoke-tests__/` using the PyPI package **`hotglue-smoke-test`** and a repo-specific `record-vcr.py`.
 
 ## Mental model
 
@@ -141,9 +141,10 @@ Use **`freeze_time`** when the target or mappers depend on “now”. Stream fil
 1. Copy an existing `*_test` folder; rename (must end in `_test`).
 2. Remove the copied `fixtures/vcr.yaml` **and** `expected_output/state.json`, or replace them with case-scoped `record --force` then `generate --force`.
 3. Put **live** values in `data.singer` (create: **new** `externalId` / numbers; update: IDs that **already exist** in the sandbox). Prefer **synthetic** sandbox values so ids/dates that scrub keeps are not real PII.
-4. Point `config.json` at live creds for record (from `.secrets/` or equivalent).
-5. **record** → review scrubbed `data.singer`, `fixtures/vcr.yaml`, `config.json`, and later `expected_output/state.json` for tokens **and** leftover personal data.
-6. **generate** (`--force` if `expected_output/state.json` exists) then **run**. Commit the case minus `test_runtime/` and secrets.
+4. Copying the folder already copies `config.json`. That file is usually **already scrubbed** (`***` in token fields). Record **refuses** those placeholders — overwrite the case `config.json` with live creds from `.secrets/config.json` (or equivalent) before record. After record, `hotglue-smoke-test` redacts `TOKEN_KEYS` in that same file; commit the scrubbed `config.json`.
+5. **record**.
+6. **generate** (`--force` if `expected_output/state.json` exists).
+7. Review `data.singer`, `fixtures/vcr.yaml`, `config.json`, and `expected_output/state.json` for tokens **and** leftover personal data, then **run**. Commit the case minus `test_runtime/` and secrets.
 
 
 ### Target code change (cassettes still valid)
@@ -155,14 +156,14 @@ Use **`freeze_time`** when the target or mappers depend on “now”. Stream fil
 ### API / request shape change
 
 1. Restore **live** `data.singer` if it is already scrubbed, then **record** (`--force` for that case if the cassette is stale).
-2. Review scrubbed cassette + `config.json` for leaked secrets and leftover personal data.
-3. **generate** (`--force` if `expected_output/state.json` still exists) then **run**.
+2. **generate** (`--force` if `expected_output/state.json` still exists).
+3. Review `data.singer`, `fixtures/vcr.yaml`, `config.json`, and `expected_output/state.json` for leaked secrets and leftover personal data, then **run**.
 
-### Migrate repo from `test-framework`
+### Add smoke tests to a target that has none
 
-1. Add `__smoke-tests__/record-vcr.py` and port cases.
-2. Replace workflow: checkout repo only; `pip install . hotglue-smoke-test`; `hotglue-smoke-test run --connector-directory .`.
-3. Remove `test-framework` checkout and `TEST_GITHUB_ACCESS_TOKEN` if unused elsewhere.
+1. Add `__smoke-tests__/record-vcr.py` (copy from a sibling target or the starter in [reference/reference.md](reference/reference.md)).
+2. Add a `*_test` case, then record → generate → run.
+3. CI: `pip install . 'hotglue-smoke-test>=1.1.6'` then `hotglue-smoke-test run --connector-directory .`.
 
 ### Debug a failing **run**
 

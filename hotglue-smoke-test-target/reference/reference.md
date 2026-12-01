@@ -109,15 +109,6 @@ jobs:
 
 Repo must contain `__smoke-tests__/record-vcr.py` and committed `expected_output/` + `fixtures/` per case. Gitignore `__smoke-tests__/**/test_runtime/` and `__smoke-tests__/unsanitized_*_test/`.
 
-## Legacy `test-framework` mapping
-
-| Old | New |
-|-----|-----|
-| Checkout `hotgluexyz/test-framework` | Not needed |
-| `./bin/smoke_test.sh "$REPO" '*' --tap-directory $PWD target` | `hotglue-smoke-test run --connector-directory .` |
-| External test case tree | `__smoke-tests__/<case>_test/` |
-| `pip install deepdiff` in CI | Pulled in by `hotglue-smoke-test` |
-
 ## Creating a case from scratch (checklist)
 
 ```
@@ -127,9 +118,8 @@ Repo must contain `__smoke-tests__/record-vcr.py` and committed `expected_output
 - [ ] Create: unused externalId / document numbers; update: existing sandbox record
 - [ ] test-config.json freeze_time if dates matter
 - [ ] record (live data.singer; not already Fake-/Fallback-scrubbed)
-- [ ] commit scrubbed data.singer + vcr.yaml together; do not restore live values
-- [ ] verify vcr.yaml / config.json / data.singer / state.json have no raw tokens or real personal data (scrub keeps non-strings and structural ids)
 - [ ] generate (`--force` if expected_output/state.json already exists) → expected_output/state.json
+- [ ] review data.singer, vcr.yaml, config.json, and expected_output/state.json for tokens and leftover personal data (scrub keeps non-strings and structural ids); do not restore live Singer values
 - [ ] run passes
 - [ ] git add fixtures/, expected_output/, data.singer, config.json, test-config.json
 ```
