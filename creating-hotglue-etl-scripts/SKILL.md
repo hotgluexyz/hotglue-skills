@@ -117,7 +117,7 @@ Upgrade **Simple → Transform** without regenerating: add `utils.py`, stream mo
 
 - Each **output** stream you list at scaffold time must be a **Pydantic class name** from the pinned `hotglue-models-*` package (`Accounts`, `Invoices`, …).
 - Each **input** stream stays the tap/sync name (`customers`, `invoices`, …).
-- Generated stubs: `from hotglue_models_*.<module> import <Class>`, then `validate_unified_records(df, Class)` before export. Resolve `# TODO(agent): Confirm … exists` before shipping.
+- Generated stubs: `from hotglue_models_*.<module> import <Class>`, then `validate_unified_records(df, Class)` before export. Resolve `# TODO: Confirm … exists` before shipping.
 - Scaffold uses **`etl_unified.py`** (no `FLOW` / widget overrides). Use **widget** or **fixed** archetype if you need tenant overrides with unified validation in stream files.
 
 ### Stream modules (fixed / unified)
@@ -152,7 +152,6 @@ ETL scripts are read top-to-bottom during reviews and incident debugging. Commen
 
 - **Do:** module docstring stating job direction and output streams; brief section headers before major steps in `map_*` (load inputs, join snapshots, apply business rules, map fields, export); one-line **why** on non-obvious rules (dedup keys, status overrides, snapshot semantics, cross-stream args from `etl.py`).
 - **Don’t:** restate obvious code (`# merge on id`), comment every pandas line, or duplicate what the mapping already documents, re-format existing code.
-- **`etl.py`:** comment job direction / systems; for fixed+bidirectional, the read vs write branch; for widget, note that mapping is tenant-driven via `run_widget_streams`.
 
 Prefer named helpers over long commented blocks; the helper name plus a short comment on the call site is usually enough.
 
