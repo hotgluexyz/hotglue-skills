@@ -4,8 +4,9 @@ Repo: [etl-cookiecutter](https://github.com/hotgluexyz/etl-cookiecutter)
 
 ## Entry points
 
-- Root `cookiecutter.json` is a **router** (Simple vs Transform only).
-- Real templates: `basic/`, `transformation/one-way/`, `transformation/bidirectional/` — use these paths for `--no-input`.
+- Clone [etl-cookiecutter](https://github.com/hotgluexyz/etl-cookiecutter) and run **`cookiecutter .`** (nested: Simple/Transform → one-way/bidirectional → mapping style).
+- `--no-input` leaf paths: `basic/`, `transformation/one-way/<mapping_style>/`, `transformation/bidirectional/<mapping_style>/`.
+- Optional: `python generate_etl.py` in that repo (same scaffold prompts, sets `ETL_COOKIECUTTER_TEMPLATE`).
 - Transform templates ship **`tests/test_mappings.py`** + fixtures; post-gen removes stray `test_etl.py` if present. `hooks/mapping_tests/` is the canonical copy for maintenance.
 
 ## Prompt flow

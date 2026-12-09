@@ -13,7 +13,7 @@ description: >-
 ## Before you code
 
 1. Read **hotglue-docs** MCP (or [docs index](https://docs.hotglue.com/llms.txt)) for gluestick and job layout.
-2. Read [cookiecutter-archetypes.md](cookiecutter-archetypes.md) for wizard choices (Simple vs Transform, one-way vs bidirectional, mapping style).
+2. Read [cookiecutter-archetypes.md](cookiecutter-archetypes.md) for scaffold prompt choices (Simple vs Transform, one-way vs bidirectional, mapping style).
 3. Read [patterns.md](patterns.md) when adding drop_redundant, reference data, smoke tests, or deploy.
 
 ## Job folders (runtime layout)
@@ -22,7 +22,7 @@ Paths are under **`ROOT_DIR`** (env var, default `.`).
 
 | Folder | Role |
 |--------|------|
-| `sync-output/` | Tap/sync **input**. Stream name = file basename before the datetime suffix (e.g. `customers-2024-01-01.parquet` → `customers`). |
+| `sync-output/` | Tap/sync **input**. `Reader` keys = basename minus extension, then strip the segment after the **last** hyphen (e.g. `customers-20240101.parquet` → `customers`). Multi-hyphen suffixes keep extra hyphens (e.g. `customers-2024-01-01.parquet` → `customers-2024-01`). Use `reader.input_files` if unsure. |
 | `etl-output/` | **Output** after transform (`gs.to_export`). Target connector reads here. |
 | `snapshots/` | Optional state between runs; **widget mapping** uses `tenant-config.json` here. Basic scaffolds define `SNAPSHOT_DIR`; transform may add lookup/snapshot helpers. |
 
@@ -40,9 +40,9 @@ Paths are under **`ROOT_DIR`** (env var, default `.`).
 pip install 'cookiecutter>=2.3'
 ```
 
-**Prefer** `python generate_etl.py` (interactive, sets `ETL_COOKIECUTTER_TEMPLATE` so mapping test stubs copy correctly). Else `./scaffold` or `./cookiecutter-etl`.
+From a clone of [etl-cookiecutter](https://github.com/hotgluexyz/etl-cookiecutter) (nested prompts on **`main`** after the cookiecutter PR merges): **`cookiecutter .`**. Optional: `python generate_etl.py` or `./scaffold` (same repo; sets `ETL_COOKIECUTTER_TEMPLATE` for mapping-test copy).
 
-Root `cookiecutter .` nests: Simple vs Transform → one-way vs bidirectional → **mapping style** → prompts. Leaf templates:
+**Cookiecutter asks in this order:** Simple vs Transform → one-way vs bidirectional → **mapping style** → repo/system/stream questions. Leaf dirs:
 
 - `basic/`
 - `transformation/one-way/<mapping_style>/` (e.g. `widget_custom_mapping/`)
@@ -51,10 +51,10 @@ Root `cookiecutter .` nests: Simple vs Transform → one-way vs bidirectional �
 ```bash
 git clone https://github.com/hotgluexyz/etl-cookiecutter.git
 cd etl-cookiecutter
-python generate_etl.py   # recommended
+cookiecutter .           # or: python generate_etl.py
 ```
 
-### Wizard labels → config values
+### Prompt choices → config values
 
 | You choose | Internal | Notes |
 |------------|----------|--------|
@@ -89,7 +89,7 @@ cookiecutter .../transformation/bidirectional/widget_custom_mapping --no-input \
 | **basic** | Loop `reader.input_files`; edit `transform()` | None |
 | **one-way** (fixed / unified) | Calls `streams.map_*` | `streams/<input>.py` |
 | **one-way widget** | `run_widget_streams(reader, OUTPUT_DIR, FLOW_ID)` | None — pairs from tenant config at runtime |
-| **bidirectional** (fixed / unified) | `JOB_TYPE` → `read_streams/` or `write_streams/` | Per wizard stream list |
+| **bidirectional** (fixed / unified) | `JOB_TYPE` → `read_streams/` or `write_streams/` | Streams listed at scaffold time |
 | **bidirectional widget** | Same as one-way widget | None |
 
 **`JOB_TYPE`** (bidirectional only): `read` runs the **import** branch (`read_streams/`); `write` runs **export** (`write_streams/`). Default is `write`. Match the hotglue job direction when testing locally.
@@ -111,11 +111,11 @@ Upgrade **Simple → Transform** without regenerating: add `utils.py`, stream mo
 - **Fixed mapping:** edit module-level `MAPPING` in each stream file (`streams/` or `read_streams/` / `write_streams/`).
 - **Widget custom mapping:** Implement in `utils.py` only (`run_widget_streams`, `tenant_custom_mapping`, `export_stream_for`, …). Read `snapshots/tenant-config.json` via `FLOW`; `stream_name_mapping` + field maps drive which sync files are read and exported (`JOB_TYPE` inverts names on write jobs). Optional sample mapping: `hooks/widget_scaffold_tenant_config.json` copied to `snapshots/` in examples — not required for production jobs.
 
-**Fixed / unified only:** wizard **input** streams → sync basenames + `streams/` (or `read_streams` / `write_streams`) modules. **Output** streams → `etl-output` names; lists **pair by index** (empty output → same as input).
+**Fixed / unified only:** **input** streams you list at scaffold time → sync basenames + `streams/` (or `read_streams` / `write_streams`) modules. **Output** streams → `etl-output` names; lists **pair by index** (empty output → same as input).
 
 ### Unified schema
 
-- Each **output** stream in the wizard must be a **Pydantic class name** from the pinned `hotglue-models-*` package (`Accounts`, `Invoices`, …).
+- Each **output** stream you list at scaffold time must be a **Pydantic class name** from the pinned `hotglue-models-*` package (`Accounts`, `Invoices`, …).
 - Each **input** stream stays the tap/sync name (`customers`, `invoices`, …).
 - Generated stubs: `from hotglue_models_*.<module> import <Class>`, then `validate_unified_records(df, Class)` before export. Resolve `# TODO(agent): Confirm … exists` before shipping.
 - Scaffold uses **`etl_unified.py`** (no `FLOW` / widget overrides). Use **widget** or **fixed** archetype if you need tenant overrides with unified validation in stream files.
@@ -131,7 +131,7 @@ One file per **input** stream. Default export uses `keys=["id"]` (team standard 
 3. **Fixed / unified:** edit stream modules — `MAPPING` dict; unified stubs add validation before export.
 4. **Bidirectional (non-widget):** `etl.py` branch matches the job (`JOB_TYPE` `read` vs `write`).
 5. Use `reader.input_files` or `reader.get(stream)` — never `eval(str(reader))`.
-6. Export via `gs.to_export` (Singer default); nested objects use `allow_objects=True` when required.
+6. Export via `gs.to_export` (Singer default). Do not pass `allow_objects` — gluestick sets it internally for Singer export.
 7. Set stable **external id** on every exported record (default map often `externalId` ← tap `id`).
 8. Add Python only where declarative mapping cannot express the rule; shared logic in `utils.py`.
 9. Run `tox` / pytest; record smoke tests when the user provides job fixtures.

@@ -6,10 +6,15 @@ Follow the **Comments** section in [SKILL.md](SKILL.md): section-level flow in `
 
 ## `drop_redundant`
 
-Use when a tap stream is **non-incremental** and you want to skip unchanged rows after or before mapping.
+Use when a tap stream is **non-incremental** and you want to skip rows unchanged since the last run. Run **after mapping succeeds** so a failed mapping does not write the hash snapshot (gluestick snapshots before return). If mappings change but source rows do not, pre-mapping dedupe can hide updates — dedupe on mapped output or clear/invalidate the hash snapshot when mapping changes.
+
+`drop_redundant` adds a temporary `hash` column and drops it — rename source `hash` first if you need to keep it. Pass **`pk` as a list** (e.g. `["id"]`); a string pk can fail on the first run when no snapshot exists.
 
 ```python
-pk = primary_key or reader.get_pk(stream)
+pk = primary_key or reader.get_pk(stream) or []
+if isinstance(pk, str):
+    pk = [pk]
+df = transform(df)  # map first
 df = gs.drop_redundant(df, stream, SNAPSHOT_DIR, pk=pk)
 ```
 
