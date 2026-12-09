@@ -2,52 +2,70 @@
 
 Repo: [etl-cookiecutter](https://github.com/hotgluexyz/etl-cookiecutter)
 
-Cookiecutter **≥ 2.3** uses nested prompts (use `./cookiecutter-etl`, `./scaffold`, or fix PATH so `cookiecutter --version` is not 2.1.x).
+## Entry points
+
+- Root `cookiecutter.json` is a **router** (Simple vs Transform only).
+- Real templates: `basic/`, `transformation/one-way/`, `transformation/bidirectional/` — use these paths for `--no-input`.
+- Transform templates ship **`tests/test_mappings.py`** + fixtures; post-gen removes stray `test_etl.py` if present. `hooks/mapping_tests/` is the canonical copy for maintenance.
 
 ## Prompt flow
 
-1. **What kind of script?**
-   - **Simple** (`basic`) — minimal `etl.py`, no field mapping scaffold
-   - **Transform** (`transformation`) — mapping-driven layout + `utils.py`
+### Project folder (`repo_name`)
 
-2. **Transform only — does data move one way or both?**
-   - **One direction** (`one-way`) — single job (import *or* export)
-   - **Both directions** (`bidirectional`) — separate **import** and **export** jobs (`JOB_TYPE` `read` / `write`)
+New directory name for the ETL repo (e.g. `acme-quickbooks-etl`).
 
-3. **Where do field mappings live?** (`mapping_style`)
+### Script kind
 
-| Menu label | Value | Repo behavior |
-|------------|-------|----------------|
-| **Fixed mapping** — field maps live only in this repo | `fixed_mapping` | `mapping` dict per stream in `streams/*.py` or `read_streams` / `write_streams` |
-| **Hotglue widget custom mapping** — user-defined field mapping set in the widget | `widget_custom_mapping` | Same + merge `hotglue_mapping` from `tenant-config.json` at runtime |
-| **Hotglue unified accounting schema** | `unified_schema_accounting` | Above + `validate_unified_records` via `load_unified_model(output_stream)` |
-| **Hotglue unified CRM schema** | `unified_schema_crm` | Same |
-| **Hotglue unified ecommerce schema** | `unified_schema_ecommerce` | Same |
+| Choice | `cookiecutter` path | Meaning |
+|--------|---------------------|---------|
+| **Simple** | `basic` | One `etl.py`; loop over sync input; no per-stream mapping scaffold |
+| **Transform** | `transformation/*` | `etl.py`, `utils.py`, one Python file per stream, mapping tests |
 
-For unified schemas, **each output stream name must match the Pydantic class name** in `hotglue-models-*` (e.g. `Account`, `Invoice`, `Contact`) — validation uses that name per stream.
+### Data flow (transform only)
 
-4. **Systems and streams** (plain language in the wizard)
-   - One-way: upstream/downstream names + comma-separated input/output stream names (paired by position)
-   - Bidirectional: same for **import** job, then again for **export** job (`write_*` keys in cookiecutter)
+| Choice | Value | Meaning |
+|--------|-------|---------|
+| One-way | `one-way` | Single job direction (import *or* export) → `streams/` |
+| Bidirectional | `bidirectional` | Separate import + export jobs → `read_streams/` + `write_streams/` + `JOB_TYPE` |
 
-Prefer `python generate_etl.py` when Cookiecutter cannot nest prompts.
+### Field mappings (`mapping_style`, transform only)
+
+| Value | Meaning |
+|-------|---------|
+| `fixed_mapping` | Column maps in repo (`MAPPING` per stream file) |
+| `widget_custom_mapping` | Repo defaults + tenant mappings from widget (`tenant-config.json`, `FLOW`) |
+| `unified_schema_accounting` | Output rows validated against hotglue-models **accounting** Pydantic classes |
+| `unified_schema_crm` | Unified **CRM** models |
+| `unified_schema_ecommerce` | Unified **ecommerce** models |
+
+### Systems and streams (transform)
+
+- **Upstream / source** — where sync input comes from (comments/docs; flow wires real connectors).
+- **Downstream / target** — where transformed output is destined.
+- **`input_streams`** — comma-separated tap/sync names (sync filenames).
+- **`output_streams`** — comma-separated `etl-output` names; **pair by index** with input. Empty → same as input.
+
+**Bidirectional** repeats four fields for the export job: `write_source_system`, `write_target_system`, `write_input_streams`, `write_output_streams`.
+
+### Unified output names
+
+Each **output** stream must be the **Pydantic class name** from the matching `hotglue-models-*` package in `requirements.txt` (e.g. `Accounts`, `Invoices`). Generated stream files **import that class** and call `validate_unified_records` in `utils.py`. Optional helper `load_unified_model()` in `utils.py` exists for dynamic lookup; stubs do not use it.
 
 ## Layout by choice
 
 | Simple (`basic`) | Transform one-way | Transform bidirectional |
 |------------------|-------------------|-------------------------|
-| `etl.py` passthrough | `streams/<name>.py` | `read_streams/` + `write_streams/` |
-| No `utils.py` | `utils.py` | `utils.py` + `JOB_TYPE` branch in `etl.py` |
+| `etl.py` passthrough | `streams/<input>.py` | `read_streams/` + `write_streams/` |
+| No `utils.py` | `utils.py` | `utils.py` + `JOB_TYPE` in `etl.py` |
+| `SNAPSHOT_DIR` defined | `tests/test_mappings.py` | Same tests |
 
-Each stream module: `map_<stream>(reader, output_dir)` and a module-level `mapping` dict (optional `output_stream` when export name ≠ tap stream).
+Each stream module: `map_<input_stream>(reader, output_dir, mapping=None)` and module-level `MAPPING`; export stream may differ via `output_stream` or unified class `__name__`.
+
+Runtime paths (`sync-output/`, `etl-output/`, `snapshots/`, reader/export): [SKILL.md § Job folders](SKILL.md#job-folders-runtime-layout).
 
 ## Reference data
 
-Use `snapshots/` when you add lookup/`pick` logic; not scaffolded by default.
-
-## Export
-
-Templates use `gs.to_export` (Singer default). Env `DEFAULT_EXPORT_FORMAT` = `csv` or `parquet` if needed.
+Use `snapshots/` for lookup/`pick` logic; not scaffolded by default.
 
 ## Agent rules
 

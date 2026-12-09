@@ -8,7 +8,7 @@ description: >-
 
 # Creating Hotglue ETL scripts
 
-**Focus:** new scripts from the cookiecutter and job-ready `etl.py`. For updates to an existing repo, reuse the same patterns; change only the streams/mappings involved.
+**Focus:** new scripts from the cookiecutter and job-ready `etl.py`. For updates to an existing repo, prefer reusing existing patterns; change only the streams/mappings involved.
 
 ## Before you code
 
@@ -16,16 +16,43 @@ description: >-
 2. Read [cookiecutter-archetypes.md](cookiecutter-archetypes.md) for wizard choices (Simple vs Transform, one-way vs bidirectional, mapping style).
 3. Read [patterns.md](patterns.md) when adding drop_redundant, reference data, smoke tests, or deploy.
 
+## Job folders (runtime layout)
+
+Paths are under **`ROOT_DIR`** (env var, default `.`).
+
+| Folder | Role |
+|--------|------|
+| `sync-output/` | Tap/sync **input**. Stream name = file basename before the datetime suffix (e.g. `customers-2024-01-01.parquet` → `customers`). |
+| `etl-output/` | **Output** after transform (`gs.to_export`). Target connector reads here. |
+| `snapshots/` | Optional state between runs; **widget mapping** uses `tenant-config.json` here. Basic scaffolds define `SNAPSHOT_DIR`; transform may add lookup/snapshot helpers. |
+
+### Reader and export
+
+- **`gs.Reader(INPUT_DIR)`** — `reader.get(stream_name, catalog_types=True)` reads `sync-output/`; only **`.csv`** and **`.parquet`** by default.
+- **`gs.to_export(df, stream_name, output_dir, keys=...)`** — writes under `etl-output/`.
+- **`DEFAULT_EXPORT_FORMAT`** env (default **`singer`**): `singer` | `parquet` | `json` | `jsonl` | `csv`. Override per call with `export_format=`.
+
 ## Scaffold (new script)
+
+**Cookiecutter ≥ 2.3 is required** — older versions fail against this template. Install or upgrade before scaffolding:
+
+```bash
+pip install 'cookiecutter>=2.3'
+```
+
+**Prefer** `python generate_etl.py` (interactive, sets `ETL_COOKIECUTTER_TEMPLATE` so mapping test stubs copy correctly). Else `./scaffold` or `./cookiecutter-etl`.
+
+Root `cookiecutter .` nests: Simple vs Transform → one-way vs bidirectional → **mapping style** → prompts. Leaf templates:
+
+- `basic/`
+- `transformation/one-way/<mapping_style>/` (e.g. `widget_custom_mapping/`)
+- `transformation/bidirectional/<mapping_style>/`
 
 ```bash
 git clone https://github.com/hotgluexyz/etl-cookiecutter.git
 cd etl-cookiecutter
-cookiecutter --version   # need ≥ 2.3; else use ./scaffold or ./cookiecutter-etl
-cookiecutter .           # or: ./cookiecutter-etl
+python generate_etl.py   # recommended
 ```
-
-Fallback: `python generate_etl.py` (same choices, fewer PATH surprises).
 
 ### Wizard labels → config values
 
@@ -36,27 +63,36 @@ Fallback: `python generate_etl.py` (same choices, fewer PATH surprises).
 | One direction | `one-way` | `streams/` |
 | Both directions | `bidirectional` | `read_streams/` + `write_streams/` |
 | Fixed mapping | `fixed_mapping` | Maps in repo Python only |
-| Hotglue widget custom mapping | `widget_custom_mapping` | User field mapping from widget + `tenant-config.json` |
+| Hotglue widget custom mapping | `widget_custom_mapping` | No stream prompts; `etl.py` calls `run_widget_streams()` |
 | Hotglue unified * schema | `unified_schema_{accounting,crm,ecommerce}` | + Pydantic validation |
 
 ### `--no-input` examples
 
 ```bash
-cookiecutter .../etl-cookiecutter/basic --no-input repo_name=my-etl
+cookiecutter .../basic --no-input repo_name=my-etl
 
-cookiecutter .../transformation/one-way --no-input \
-  repo_name=my-etl mapping_style=fixed_mapping \
-  source_system=HubSpot target_system=Platform \
+cookiecutter .../transformation/one-way/fixed_mapping --no-input \
+  repo_name=my-etl source_system=HubSpot target_system=Platform \
   input_streams=contacts output_streams=Contacts
 
-cookiecutter .../transformation/bidirectional --no-input \
-  repo_name=my-etl mapping_style=widget_custom_mapping \
-  source_system=... target_system=... input_streams=... output_streams=... \
-  write_source_system=... write_target_system=... \
-  write_input_streams=... write_output_streams=...
+cookiecutter .../transformation/bidirectional/widget_custom_mapping --no-input \
+  repo_name=my-etl source_system=... target_system=... \
+  write_source_system=... write_target_system=...
 ```
 
-Generated repo `AGENTS.md` points here — **this skill is the source of truth**.
+“Scaffolded repos include AGENTS.md with a link to this skill; don’t treat the cookiecutter README as authoritative.” 
+
+## Generated layout (after cookiecutter)
+
+| Scaffold | `etl.py` | Stream modules |
+|----------|----------|----------------|
+| **basic** | Loop `reader.input_files`; edit `transform()` | None |
+| **one-way** (fixed / unified) | Calls `streams.map_*` | `streams/<input>.py` |
+| **one-way widget** | `run_widget_streams(reader, OUTPUT_DIR, FLOW_ID)` | None — pairs from tenant config at runtime |
+| **bidirectional** (fixed / unified) | `JOB_TYPE` → `read_streams/` or `write_streams/` | Per wizard stream list |
+| **bidirectional widget** | Same as one-way widget | None |
+
+**`JOB_TYPE`** (bidirectional only): `read` runs the **import** branch (`read_streams/`); `write` runs **export** (`write_streams/`). Default is `write`. Match the hotglue job direction when testing locally.
 
 ## Choose the right shape
 
@@ -72,22 +108,34 @@ Upgrade **Simple → Transform** without regenerating: add `utils.py`, stream mo
 
 ## Implement mappings
 
-- Declarative maps: gluestick [MAPPING.md](https://github.com/hotgluexyz/gluestick/blob/main/MAPPING.md) (`lookup`, dot paths, `const`, `pick`).
-- **Fixed mapping:** edit `mapping` in each `streams/<name>.py` (or read/write stream modules).
-- **Widget custom mapping:** same files; runtime merges `hotglue_mapping` via `utils.tenant_mapping_overrides` / `tenant-config.json`.
+- **Fixed mapping:** edit module-level `MAPPING` in each stream file (`streams/` or `read_streams/` / `write_streams/`).
+- **Widget custom mapping:** Implement in `utils.py` only (`run_widget_streams`, `tenant_custom_mapping`, `export_stream_for`, …). Read `snapshots/tenant-config.json` via `FLOW`; `stream_name_mapping` + field maps drive which sync files are read and exported (`JOB_TYPE` inverts names on write jobs). Optional sample mapping: `hooks/widget_scaffold_tenant_config.json` copied to `snapshots/` in examples — not required for production jobs.
 
-One-way stream names: **comma lists pair by index** (1st input → 1st output). For **unified** schemas, each **output** name must equal the hotglue-models class name (`Account`, `Invoice`, …); `load_unified_model(output_stream)` picks the validator per stream module.
+**Fixed / unified only:** wizard **input** streams → sync basenames + `streams/` (or `read_streams` / `write_streams`) modules. **Output** streams → `etl-output` names; lists **pair by index** (empty output → same as input).
+
+### Unified schema
+
+- Each **output** stream in the wizard must be a **Pydantic class name** from the pinned `hotglue-models-*` package (`Accounts`, `Invoices`, …).
+- Each **input** stream stays the tap/sync name (`customers`, `invoices`, …).
+- Generated stubs: `from hotglue_models_*.<module> import <Class>`, then `validate_unified_records(df, Class)` before export. Resolve `# TODO(agent): Confirm … exists` before shipping.
+- Scaffold uses **`etl_unified.py`** (no `FLOW` / widget overrides). Use **widget** or **fixed** archetype if you need tenant overrides with unified validation in stream files.
+
+### Stream modules (fixed / unified)
+
+One file per **input** stream. Default export uses `keys=["id"]` (team standard for targets). **basic** template uses `reader.get_pk(stream)` instead — only use catalog PKs when there's no transformation.
 
 ## Implementation checklist (new script)
 
 1. Confirm streams exist in `sync-output/` (from job download or tap run).
-2. Edit stream modules — each has a `mapping` dict (and optional `output_stream`).
-3. Use `reader.input_files` — never `eval(str(reader))`.
-4. Export via `gs.to_export` (Singer default); nested objects use `allow_objects=True` when required.
-5. Set stable **external id** on every exported record.
-6. Add Python only where declarative mapping cannot express the rule; shared logic in `utils.py`.
-7. Run `tox` / pytest; record smoke tests when the user provides job fixtures.
-8. Comment enough to follow the script flow (see **Comments** below).
+2. **Widget:** confirm `tenant-config.json` + `FLOW` cover the streams you expect; no per-stream files to add.
+3. **Fixed / unified:** edit stream modules — `MAPPING` dict; unified stubs add validation before export.
+4. **Bidirectional (non-widget):** `etl.py` branch matches the job (`JOB_TYPE` `read` vs `write`).
+5. Use `reader.input_files` or `reader.get(stream)` — never `eval(str(reader))`.
+6. Export via `gs.to_export` (Singer default); nested objects use `allow_objects=True` when required.
+7. Set stable **external id** on every exported record (default map often `externalId` ← tap `id`).
+8. Add Python only where declarative mapping cannot express the rule; shared logic in `utils.py`.
+9. Run `tox` / pytest; record smoke tests when the user provides job fixtures.
+10. Comment enough to follow the script flow (see **Comments** below).
 
 Pin deps so pandas imports in the job runtime, e.g.:
 
@@ -103,8 +151,8 @@ Use a **dedicated ETL venv**, not tap/target venvs.
 ETL scripts are read top-to-bottom during reviews and incident debugging. Comment for **flow**, not line-by-line narration.
 
 - **Do:** module docstring stating job direction and output streams; brief section headers before major steps in `map_*` (load inputs, join snapshots, apply business rules, map fields, export); one-line **why** on non-obvious rules (dedup keys, status overrides, snapshot semantics, cross-stream args from `etl.py`).
-- **Don’t:** restate obvious code (`# merge on id`), comment every pandas line, or duplicate what the mapping already documents.
-- **`etl.py`:** comment the read vs write branch and anything resolved once for multiple streams (tenant config, audience filters, shared dataframes passed downstream).
+- **Don’t:** restate obvious code (`# merge on id`), comment every pandas line, or duplicate what the mapping already documents, re-format existing code.
+- **`etl.py`:** comment job direction / systems; for fixed+bidirectional, the read vs write branch; for widget, note that mapping is tenant-driven via `run_widget_streams`.
 
 Prefer named helpers over long commented blocks; the helper name plus a short comment on the call site is usually enough.
 
